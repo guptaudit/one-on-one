@@ -1,4 +1,4 @@
-![Project Logo](dist\assets\aistudio\1on1_635051e5.png)
+![Project Logo](1on1.png)
 
 # 1:1 Ledger
 
