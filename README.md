@@ -1,3 +1,5 @@
+![Project Logo](dist\assets\aistudio\1on1_635051e5.png)
+
 # 1:1 Ledger
 
 1:1 Ledger is a private local app for tracking manager and direct-report conversations, follow-ups, and personal daily planning. It is designed for people who want a lightweight relationship tracker without sending data to a remote service.
