@@ -1,4 +1,6 @@
-![Project Logo](assets/1on1.png)
+<div align="center">
+  <img src="assets/1on1.png" alt="Project Logo" width="100px" />
+</div>
 
 # 1:1 Ledger
 
