@@ -1,46 +1,86 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Copy, Mail, Download, Check } from 'lucide-react';
-import { useState } from 'react';
+import { X, Copy, Mail, Download, Check, ClipboardCheck, Calendar } from 'lucide-react';
+import { useState, useEffect } from 'react';
 import { Person, Meeting, ActionItem } from '../types';
 
 interface EmailDraftModalProps {
   isOpen: boolean;
   onClose: () => void;
   person: Person;
-  latestMeeting: Meeting | null;
+  meetings: Meeting[];
   actionItems: ActionItem[];
-  onShowToast: (text: string, type: 'success' | 'error') => void;
+  onShowToast: (text: string, type: 'success' | 'error' | 'info') => void;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatShortDate(iso: string): string {
+  return new Date(iso + 'T00:00:00').toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function formatMeetingOptionLabel(meeting: Meeting, index: number): string {
+  const dateLabel = formatShortDate(meeting.meetingDate);
+  const latestTag = index === 0 ? ' (Latest)' : '';
+  const tagsPart = meeting.tags && meeting.tags.length > 0 ? meeting.tags.slice(0, 2).join(', ') : '';
+  const firstLine = meeting.notes
+    .split('\n')
+    .map((line) => line.trim())
+    .find(Boolean);
+  const snippet = tagsPart || (firstLine ? (firstLine.length > 42 ? `${firstLine.slice(0, 42)}…` : firstLine) : 'No notes');
+  return `${dateLabel}${latestTag} — ${snippet}`;
 }
 
 export default function EmailDraftModal({
   isOpen,
   onClose,
   person,
-  latestMeeting,
+  meetings,
   actionItems,
   onShowToast,
 }: EmailDraftModalProps) {
-  const [copied, setCopied] = useState(false);
+  const [selectedMeetingId, setSelectedMeetingId] = useState<string>(meetings[0]?.id || '');
+  const [copiedMode, setCopiedMode] = useState<'formatted' | 'html' | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedMeetingId(meetings[0]?.id || '');
+      setCopiedMode(null);
+    }
+  }, [isOpen, person.id, meetings]);
 
   if (!isOpen) return null;
 
-  const meetingDateStr = latestMeeting
-    ? new Date(latestMeeting.meetingDate + 'T00:00:00').toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      })
+  const selectedMeeting =
+    meetings.find((m) => m.id === selectedMeetingId) || meetings[0] || null;
+
+  const meetingDateStr = selectedMeeting
+    ? formatShortDate(selectedMeeting.meetingDate)
     : new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
-  const subject = latestMeeting
+  const subject = selectedMeeting
     ? `1:1 Discussion Summary — ${person.name} (${meetingDateStr})`
     : `1:1 Summary — ${person.name}`;
 
-  const notesHtml = latestMeeting
-    ? latestMeeting.notes.trim()
-      ? latestMeeting.notes
+  const notesHtml = selectedMeeting
+    ? selectedMeeting.notes.trim()
+      ? selectedMeeting.notes
           .split('\n')
-          .map((para) => (para.trim() ? `<p style="margin-bottom: 12px; font-size: 14px; line-height: 1.6; color: #334155;">${para.trim()}</p>` : ''))
+          .map((para) =>
+            para.trim()
+              ? `<p style="margin-bottom: 12px; font-size: 14px; line-height: 1.6; color: #334155;">${escapeHtml(para.trim())}</p>`
+              : ''
+          )
           .join('')
       : '<p style="font-size: 14px; color: #64748b; font-style: italic;">No specific discussion notes captured.</p>'
     : '<p style="font-size: 14px; color: #64748b; font-style: italic;">No meetings logged yet.</p>';
@@ -54,18 +94,22 @@ export default function EmailDraftModal({
               (item) =>
                 `<li style="margin-bottom: 8px;">
                   <strong style="color: ${item.owner === 'me' ? '#6d28d9' : '#b45309'}; text-transform: uppercase; font-size: 11px; padding: 2px 6px; background-color: ${item.owner === 'me' ? '#f5f3ff' : '#fef3c7'}; border-radius: 4px; margin-right: 6px;">${item.owner === 'me' ? 'Me' : 'Them'}</strong>
-                  <span style="line-height: 1.5;">${item.description}</span>
+                  <span style="line-height: 1.5;">${escapeHtml(item.description)}</span>
                 </li>`
             )
             .join('')}
         </ul>`
       : '<p style="font-size: 14px; color: #059669; font-style: italic; margin: 0;">No open action items at the moment. All caught up!</p>';
 
+  const safeSubject = escapeHtml(subject);
+  const safePersonName = escapeHtml(person.name);
+  const safePersonRole = person.role ? escapeHtml(person.role) : '';
+
   const emailHtml = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
-  <title>${subject}</title>
+  <title>${safeSubject}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; padding: 20px 10px; margin: 0;">
   <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 32px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
@@ -75,10 +119,10 @@ export default function EmailDraftModal({
     
     <div style="margin-bottom: 24px; padding-top: 8px;">
       <p style="margin: 0 0 4px 0; font-size: 12px; font-weight: 600; text-transform: uppercase; color: #64748b; letter-spacing: 0.05em;">With</p>
-      <p style="margin: 0 0 12px 0; font-size: 16px; font-weight: 700; color: #0f172a;">${person.name} <span style="font-size: 14px; font-weight: 400; color: #64748b;">${person.role ? `(${person.role})` : ''}</span></p>
+      <p style="margin: 0 0 12px 0; font-size: 16px; font-weight: 700; color: #0f172a;">${safePersonName} <span style="font-size: 14px; font-weight: 400; color: #64748b;">${safePersonRole ? `(${safePersonRole})` : ''}</span></p>
       
       <p style="margin: 0 0 4px 0; font-size: 12px; font-weight: 600; text-transform: uppercase; color: #64748b; letter-spacing: 0.05em;">Date</p>
-      <p style="margin: 0; font-size: 14px; color: #334155;">${meetingDateStr}</p>
+      <p style="margin: 0; font-size: 14px; color: #334155;">${escapeHtml(meetingDateStr)}</p>
     </div>
 
     <div style="margin-bottom: 28px;">
@@ -104,14 +148,59 @@ export default function EmailDraftModal({
 </body>
 </html>`;
 
-  const handleCopy = async () => {
+  const plainText = [
+    subject,
+    `With: ${person.name}${person.role ? ` (${person.role})` : ''}`,
+    `Date: ${meetingDateStr}`,
+    '',
+    'DISCUSSION NOTES',
+    selectedMeeting?.notes.trim()
+      ? selectedMeeting.notes.trim()
+      : 'No specific discussion notes captured.',
+    '',
+    'ACTIVE ACTION ITEMS',
+    openItems.length > 0
+      ? openItems.map((item) => `- [${item.owner === 'me' ? 'Me' : 'Them'}] ${item.description}`).join('\n')
+      : 'No open action items at the moment. All caught up!',
+  ].join('\n');
+
+  const handleCopyFormatted = async () => {
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const htmlBlob = new Blob([emailHtml], { type: 'text/html' });
+        const textBlob = new Blob([plainText], { type: 'text/plain' });
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/html': htmlBlob,
+            'text/plain': textBlob,
+          }),
+        ]);
+        setCopiedMode('formatted');
+        onShowToast('Formatted summary copied — ready to paste into email', 'success');
+        setTimeout(() => setCopiedMode(null), 2000);
+        return;
+      }
+      throw new Error('ClipboardItem not supported');
+    } catch {
+      try {
+        await navigator.clipboard.writeText(plainText);
+        setCopiedMode('formatted');
+        onShowToast('Rich copy unavailable — copied plain text instead', 'info');
+        setTimeout(() => setCopiedMode(null), 2000);
+      } catch {
+        onShowToast('Could not copy summary to clipboard', 'error');
+      }
+    }
+  };
+
+  const handleCopyHtml = async () => {
     try {
       await navigator.clipboard.writeText(emailHtml);
-      setCopied(true);
+      setCopiedMode('html');
       onShowToast('HTML copied to clipboard', 'success');
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      onShowToast('Could not copy text', 'error');
+      setTimeout(() => setCopiedMode(null), 2000);
+    } catch {
+      onShowToast('Could not copy HTML', 'error');
     }
   };
 
@@ -130,14 +219,14 @@ export default function EmailDraftModal({
       const anchor = document.createElement('a');
       anchor.href = url;
       const cleanName = person.name.replace(/[^a-z0-9]/gi, '_').toLowerCase();
-      const cleanDate = latestMeeting ? latestMeeting.meetingDate : 'sync';
+      const cleanDate = selectedMeeting ? selectedMeeting.meetingDate : 'sync';
       anchor.download = `1on1_summary_${cleanName}_${cleanDate}.eml`;
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);
       URL.revokeObjectURL(url);
       onShowToast('Outlook draft (.eml) downloaded', 'success');
-    } catch (err) {
+    } catch {
       onShowToast('Failed to generate .eml file', 'error');
     }
   };
@@ -169,15 +258,42 @@ export default function EmailDraftModal({
               <h3 className="font-serif text-lg font-semibold">Generate Meeting Summary</h3>
             </div>
             <button
+              type="button"
               onClick={onClose}
-              className="p-1 rounded-lg hover:bg-rule transition-colors text-ink-soft hover:text-ink"
+              aria-label="Close email summary modal"
+              className="p-1 rounded-lg hover:bg-rule transition-colors text-ink-soft hover:text-ink cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Body */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          <div className="flex-1 overflow-y-auto p-6 space-y-5">
+            {/* Meeting Selector */}
+            {meetings.length > 0 && (
+              <div>
+                <label
+                  htmlFor="email-meeting-select"
+                  className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-soft mb-1.5"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-primary" />
+                  <span>Meeting to Summarize</span>
+                </label>
+                <select
+                  id="email-meeting-select"
+                  value={selectedMeeting?.id || ''}
+                  onChange={(e) => setSelectedMeetingId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-paper border border-rule-strong rounded-xl text-sm text-ink focus:outline-none focus:border-primary focus:ring-3 focus:ring-primary/10 transition-all cursor-pointer tabular-nums"
+                >
+                  {meetings.map((meeting, idx) => (
+                    <option key={meeting.id} value={meeting.id}>
+                      {formatMeetingOptionLabel(meeting, idx)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-ink-soft mb-1.5">
                 Draft Subject Line
@@ -202,24 +318,39 @@ export default function EmailDraftModal({
                     1:1 Summary Report
                   </h2>
                   <div className="text-xs mb-4 text-slate-500">
-                    <p className="mb-1"><span className="font-semibold text-slate-700">With:</span> {person.name} {person.role ? `(${person.role})` : ''}</p>
-                    <p><span className="font-semibold text-slate-700">Date:</span> {meetingDateStr}</p>
+                    <p className="mb-1">
+                      <span className="font-semibold text-slate-700">With:</span> {person.name}{' '}
+                      {person.role ? `(${person.role})` : ''}
+                    </p>
+                    <p>
+                      <span className="font-semibold text-slate-700">Date:</span> {meetingDateStr}
+                    </p>
                   </div>
                   <div className="mb-5 border-t border-slate-100 pt-3">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Discussion Notes</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                      Discussion Notes
+                    </h3>
                     <div className="text-sm text-slate-600 space-y-2 leading-relaxed whitespace-pre-wrap">
-                      {latestMeeting ? latestMeeting.notes : 'No meeting notes captured.'}
+                      {selectedMeeting
+                        ? selectedMeeting.notes.trim() || 'No specific discussion notes captured.'
+                        : 'No meeting notes captured.'}
                     </div>
                   </div>
                   <div className="border-t border-slate-100 pt-3">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Active Action Items</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                      Active Action Items
+                    </h3>
                     {openItems.length > 0 ? (
                       <ul className="text-sm text-slate-600 space-y-2 list-disc pl-4">
                         {openItems.map((item, idx) => (
-                          <li key={idx} className="leading-relaxed">
-                            <span className={`inline-block text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded mr-2 ${
-                              item.owner === 'me' ? 'bg-violet-100 text-violet-800' : 'bg-amber-100 text-amber-800'
-                            }`}>
+                          <li key={item.id || idx} className="leading-relaxed">
+                            <span
+                              className={`inline-block text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded mr-2 ${
+                                item.owner === 'me'
+                                  ? 'bg-violet-100 text-violet-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
                               {item.owner === 'me' ? 'Me' : 'Them'}
                             </span>
                             {item.description}
@@ -249,22 +380,41 @@ export default function EmailDraftModal({
           </div>
 
           {/* Footer */}
-          <div className="px-6 py-4 border-t border-rule bg-paper shrink-0 flex items-center justify-between">
-            <span className="text-xs text-ink-soft italic">Copies styled HTML directly.</span>
-            <div className="flex gap-2">
+          <div className="px-6 py-4 border-t border-rule bg-paper shrink-0 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-ink-soft italic">
+              Paste formatted directly into Gmail or Outlook.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handleCopy}
-                className="flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-rule-strong rounded-xl hover:bg-paper-raised text-ink transition-colors cursor-pointer"
+                onClick={handleCopyFormatted}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold bg-primary text-paper-raised hover:bg-primary-strong rounded-xl transition-colors cursor-pointer shadow-xs whitespace-nowrap"
               >
-                {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                <span>{copied ? 'Copied HTML' : 'Copy HTML'}</span>
+                {copiedMode === 'formatted' ? (
+                  <Check className="w-4 h-4" />
+                ) : (
+                  <ClipboardCheck className="w-4 h-4" />
+                )}
+                <span>{copiedMode === 'formatted' ? 'Copied Formatted' : 'Copy Formatted'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyHtml}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-rule-strong rounded-xl hover:bg-paper-raised text-ink transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {copiedMode === 'html' ? (
+                  <Check className="w-4 h-4 text-emerald-500" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
+                <span>{copiedMode === 'html' ? 'Copied HTML' : 'Copy HTML'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleDownloadEml}
-                className="flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-primary-soft text-primary hover:bg-primary/15 rounded-xl transition-colors cursor-pointer border border-primary/20"
+                className="flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold bg-primary-soft text-primary hover:bg-primary/15 rounded-xl transition-colors cursor-pointer border border-primary/20 whitespace-nowrap"
               >
                 <Download className="w-4 h-4" />
                 <span>Download .eml</span>
@@ -273,9 +423,9 @@ export default function EmailDraftModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 text-xs font-semibold bg-primary text-paper-raised rounded-xl hover:bg-primary-strong transition-colors cursor-pointer"
+                className="px-3.5 py-2.5 text-xs font-semibold border border-rule-strong text-ink-soft hover:text-ink rounded-xl hover:bg-paper-raised transition-colors cursor-pointer whitespace-nowrap"
               >
-                Close Drawer
+                Close
               </button>
             </div>
           </div>

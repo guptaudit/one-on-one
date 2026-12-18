@@ -1,6 +1,8 @@
-import { AppState, Person, Meeting, ActionItem, DailyTask } from '../types';
+import { AppState, Person, Meeting, ActionItem, DailyTask, ThemeName } from '../types';
 
 const STORAGE_KEY = 'one_on_one_ledger_state';
+const THEME_STORAGE_KEY = 'one_on_one_ledger_theme';
+const VALID_THEMES: ThemeName[] = ['neutral-violet', 'purple-mood', 'forest-emerald', 'midnight-slate'];
 
 const todayIso = new Date().toISOString().slice(0, 10);
 const yesterdayIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -92,7 +94,7 @@ const DEFAULT_MEETINGS: Meeting[] = [
   {
     id: 'm-1',
     personId: 'p-1',
-    meetingDate: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), // 2 days ago
+    meetingDate: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     notes: 'Discussed alignment on H2 technical roadmap and my professional growth goals.\n\nEvelyn mentioned she is extremely happy with the stability of our recent cloud infrastructure rollout. Suggested I start focusing more on cross-functional mentorship and high-level architectural designs to strengthen my promotion track for next cycle.\n\nAlso discussed budget constraints for team training courses and set H2 targets.',
     createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
     tags: ['Career', 'Planning', 'Budget'],
@@ -100,7 +102,7 @@ const DEFAULT_MEETINGS: Meeting[] = [
   {
     id: 'm-2',
     personId: 'p-2',
-    meetingDate: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), // 3 days ago
+    meetingDate: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     notes: 'Bi-weekly alignment. Jordan is making spectacular headway on the database migration plan.\n\nWe brainstormed a solution to the primary key indexing bottleneck on the ledger events table. Jordan proposed creating a partitioned secondary index to isolate historical records. This looks very promising.\n\nJordan requested support for a premium database certification program next quarter to level up on distributed systems.',
     createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
     tags: ['Engineering', 'Feedback', 'Training'],
@@ -108,7 +110,7 @@ const DEFAULT_MEETINGS: Meeting[] = [
   {
     id: 'm-3',
     personId: 'p-3',
-    meetingDate: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), // 4 days ago
+    meetingDate: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     notes: 'Aria presented her final design proposals for the core component layout rewrite.\n\nShe built a highly tactile dashboard demo using beautiful spring animations and rich micro-interactions. The tactile layout feels extremely fluid and responsive.\n\nWe aligned on optimizing the main list render times before committing the changes. Aria requested pairing with Jordan next week on standard API endpoints.',
     createdAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
     tags: ['Design', 'Performance'],
@@ -116,7 +118,7 @@ const DEFAULT_MEETINGS: Meeting[] = [
   {
     id: 'm-4',
     personId: 'p-4',
-    meetingDate: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), // 6 days ago
+    meetingDate: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     notes: 'Monthly sync with Marcus to review Q3 feature definitions.\n\nWe discussed tech-debt trade-offs for the incoming dashboard modules. Aligned on allocating a dedicated 1-week sprint to performance refactoring before tackling the new product initiatives.\n\nMarcus will update the stakeholder roadmap timeline accordingly.',
     createdAt: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString(),
     tags: ['Planning', 'Tech Debt'],
@@ -181,12 +183,18 @@ const DEFAULT_ACTION_ITEMS: ActionItem[] = [
   }
 ];
 
-export function getInitialState(): AppState {
+function normalizeTheme(raw: unknown): ThemeName {
+  if (typeof raw === 'string' && VALID_THEMES.includes(raw as ThemeName)) {
+    return raw as ThemeName;
+  }
+  return 'neutral-violet';
+}
+
+function getLocalCachedState(): AppState | null {
   try {
     const serialized = localStorage.getItem(STORAGE_KEY);
     if (serialized) {
       const parsed = JSON.parse(serialized);
-      // Ensure all keys are present
       if (parsed && Array.isArray(parsed.people) && Array.isArray(parsed.meetings) && Array.isArray(parsed.actionItems)) {
         return {
           people: parsed.people,
@@ -197,26 +205,151 @@ export function getInitialState(): AppState {
       }
     }
   } catch (err) {
-    console.error('Failed to parse local storage state, using defaults', err);
+    console.error('Failed to parse local storage state', err);
   }
+  return null;
+}
 
-  // Seeding default state
-  const state: AppState = {
+function getDefaultSeedState(): AppState {
+  return {
     people: DEFAULT_PEOPLE,
     meetings: DEFAULT_MEETINGS,
     actionItems: DEFAULT_ACTION_ITEMS,
     dailyTasks: DEFAULT_DAILY_TASKS,
   };
-  saveState(state);
+}
+
+function writeLocalCache(state: AppState, theme?: ThemeName): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (theme) {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    }
+  } catch (err) {
+    console.error('Failed to update local cache', err);
+  }
+}
+
+let activeThemeCache: ThemeName = normalizeTheme(
+  typeof window !== 'undefined' ? localStorage.getItem(THEME_STORAGE_KEY) : 'neutral-violet'
+);
+let pendingSaveTimer: number | null = null;
+let pendingPayload: { state: AppState; theme: ThemeName } | null = null;
+
+async function persistToServer(state: AppState, theme: ThemeName, keepalive = false): Promise<boolean> {
+  try {
+    const response = await fetch('/api/db', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        people: state.people,
+        meetings: state.meetings,
+        actionItems: state.actionItems,
+        dailyTasks: state.dailyTasks,
+        theme,
+      }),
+      keepalive,
+    });
+    return response.ok;
+  } catch (err) {
+    console.error('Failed to write database file via API:', err);
+    return false;
+  }
+}
+
+export function flushPendingSave(): void {
+  if (pendingSaveTimer !== null) {
+    window.clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
+  if (pendingPayload) {
+    const { state, theme } = pendingPayload;
+    pendingPayload = null;
+    void persistToServer(state, theme, true);
+  }
+}
+
+export async function loadDatabase(): Promise<{ state: AppState; theme: ThemeName; storageMode: 'file' | 'browser' }> {
+  const localTheme = normalizeTheme(localStorage.getItem(THEME_STORAGE_KEY));
+  activeThemeCache = localTheme;
+
+  try {
+    const response = await fetch('/api/db');
+    if (response.ok) {
+      const payload = await response.json();
+      if (payload.exists && payload.data) {
+        const state: AppState = {
+          people: Array.isArray(payload.data.people) ? payload.data.people : [],
+          meetings: Array.isArray(payload.data.meetings) ? payload.data.meetings : [],
+          actionItems: Array.isArray(payload.data.actionItems) ? payload.data.actionItems : [],
+          dailyTasks: Array.isArray(payload.data.dailyTasks) ? payload.data.dailyTasks : [],
+        };
+        const theme = payload.theme ? normalizeTheme(payload.theme) : localTheme;
+        activeThemeCache = theme;
+        writeLocalCache(state, theme);
+        return { state, theme, storageMode: 'file' };
+      }
+
+      // Database file does not exist yet: migrate existing browser data or seed defaults
+      const initialState = getLocalCachedState() || getDefaultSeedState();
+      writeLocalCache(initialState, localTheme);
+      await persistToServer(initialState, localTheme);
+      return { state: initialState, theme: localTheme, storageMode: 'file' };
+    }
+  } catch (err) {
+    console.warn('Database API unreachable, falling back to browser storage:', err);
+  }
+
+  const fallbackState = getInitialState();
+  return { state: fallbackState, theme: localTheme, storageMode: 'browser' };
+}
+
+export function getInitialState(): AppState {
+  const cached = getLocalCachedState();
+  if (cached) return cached;
+
+  const state = getDefaultSeedState();
+  writeLocalCache(state);
   return state;
 }
 
-export function saveState(state: AppState): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch (err) {
-    console.error('Failed to write state to local storage', err);
+export function saveState(state: AppState, theme?: ThemeName): void {
+  if (theme) {
+    activeThemeCache = theme;
   }
+  writeLocalCache(state, activeThemeCache);
+
+  pendingPayload = { state, theme: activeThemeCache };
+  if (pendingSaveTimer !== null) {
+    window.clearTimeout(pendingSaveTimer);
+  }
+  pendingSaveTimer = window.setTimeout(() => {
+    pendingSaveTimer = null;
+    if (pendingPayload) {
+      const toSave = pendingPayload;
+      pendingPayload = null;
+      void persistToServer(toSave.state, toSave.theme);
+    }
+  }, 200);
+}
+
+export async function saveStateImmediate(state: AppState, theme?: ThemeName): Promise<void> {
+  if (theme) {
+    activeThemeCache = theme;
+  }
+  if (pendingSaveTimer !== null) {
+    window.clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
+  pendingPayload = null;
+  writeLocalCache(state, activeThemeCache);
+  await persistToServer(state, activeThemeCache);
+}
+
+export function saveTheme(theme: ThemeName, currentState: AppState): void {
+  activeThemeCache = theme;
+  writeLocalCache(currentState, theme);
+  void persistToServer(currentState, theme);
 }
 
 export function clearState(): AppState {
@@ -226,7 +359,7 @@ export function clearState(): AppState {
     actionItems: [],
     dailyTasks: [],
   };
-  saveState(empty);
+  void saveStateImmediate(empty, activeThemeCache);
   return empty;
 }
 
@@ -260,7 +393,7 @@ export function importBackupFile(file: File): Promise<AppState> {
         } else {
           reject(new Error('Invalid file format: missing core collections.'));
         }
-      } catch (err) {
+      } catch {
         reject(new Error('Failed to parse JSON backup file.'));
       }
     };

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ThemeName, ThemePreset, Person, Meeting, ActionItem, DailyTask } from '../types';
 import { exportMeetingsAndActionsToExcel, exportDailyTasksToExcel, getAvailableTaskYears } from '../utils/excelExport';
+import ConfirmDialog from './ConfirmDialog';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -64,12 +65,14 @@ export default function SettingsModal({
   const [isExporting1on1, setIsExporting1on1] = useState(false);
   const [isExportingTasks, setIsExportingTasks] = useState(false);
   const [selectedTaskYear, setSelectedTaskYear] = useState<number | 'all'>('all');
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   // Synchronize selection and default tab when the modal is opened
   useEffect(() => {
     if (isOpen) {
       setSelectedPersonIds(new Set(people.map((p) => p.id)));
       setActiveTab('general');
+      setConfirmResetOpen(false);
     }
   }, [isOpen, people]);
 
@@ -149,6 +152,7 @@ export default function SettingsModal({
   };
 
   return (
+    <>
     <AnimatePresence>
       {isOpen && (
         <div className="fixed inset-0 z-40 flex items-center justify-center p-4">
@@ -598,9 +602,9 @@ export default function SettingsModal({
                   <div className="flex items-center justify-between text-xs font-semibold text-ink">
                     <span className="flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      Current Local Storage Inventory
+                      Current Database Inventory
                     </span>
-                    <span className="text-[11px] text-ink-soft font-normal">Browser LocalStorage</span>
+                    <span className="text-[11px] text-ink-soft font-mono font-normal">data/ledger-db.json</span>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
@@ -665,20 +669,12 @@ export default function SettingsModal({
                     <h5 className="text-xs font-bold uppercase tracking-wider">Danger Zone</h5>
                   </div>
                   <p className="text-xs text-ink-soft leading-relaxed">
-                    Permanently clear all logged meetings, action items, team member profiles, and daily tasks from this browser. This action cannot be reversed.
+                    Permanently clear all logged meetings, action items, team member profiles, and daily tasks from your database file. This action cannot be reversed.
                   </p>
 
                   <button
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          'CRITICAL ACTION: This permanently clears all logged meetings, action items, people profiles, and daily tasks from this browser. This cannot be undone. Proceed?'
-                        )
-                      ) {
-                        onClear();
-                        onClose();
-                      }
-                    }}
+                    type="button"
+                    onClick={() => setConfirmResetOpen(true)}
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-rose-200 hover:border-rose-300 bg-rose-50/40 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-bold text-rose-600 dark:text-rose-400 cursor-pointer transition-all"
                   >
                     Reset Database Clean Slate
@@ -704,5 +700,19 @@ export default function SettingsModal({
       </div>
       )}
     </AnimatePresence>
+
+    <ConfirmDialog
+      isOpen={confirmResetOpen}
+      title="Reset Database File?"
+      description="This permanently clears all logged meetings, action items, people profiles, and daily tasks from data/ledger-db.json. This cannot be undone."
+      confirmLabel="Reset Everything"
+      onConfirm={() => {
+        setConfirmResetOpen(false);
+        onClear();
+        onClose();
+      }}
+      onCancel={() => setConfirmResetOpen(false)}
+    />
+    </>
   );
 }

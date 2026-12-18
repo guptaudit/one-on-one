@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, FormEvent } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Calendar, ClipboardList, Plus, Trash, User, Check, Trash2, Tag, Sparkles } from 'lucide-react';
 import { Person, Meeting, ActionItem, ActionItemOwner, ActionItemStatus } from '../types';
+import ConfirmDialog from './ConfirmDialog';
 
 interface PendingActionItem {
   id?: string; // If existing
@@ -43,10 +44,12 @@ export default function MeetingModal({
   const [notes, setNotes] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [pendingItems, setPendingItems] = useState<PendingActionItem[]>([]);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const actionItemsListRef = useRef<HTMLDivElement>(null);
 
   // Load / Reset State
   useEffect(() => {
+    setConfirmDeleteOpen(false);
     if (meetingToEdit) {
       setMeetingDate(meetingToEdit.meetingDate);
       setNotes(meetingToEdit.notes);
@@ -134,6 +137,7 @@ export default function MeetingModal({
   if (!isOpen) return null;
 
   return (
+    <>
     <AnimatePresence>
       <div className="fixed inset-0 z-40 flex items-center justify-center p-4">
         {/* Backdrop */}
@@ -367,12 +371,7 @@ export default function MeetingModal({
             {meetingToEdit && onDeleteMeeting ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('Delete this meeting entry permanently? This action cannot be undone.')) {
-                    onDeleteMeeting(meetingToEdit.id);
-                    onClose();
-                  }
-                }}
+                onClick={() => setConfirmDeleteOpen(true)}
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
@@ -402,5 +401,21 @@ export default function MeetingModal({
         </motion.div>
       </div>
     </AnimatePresence>
+
+    {meetingToEdit && onDeleteMeeting && (
+      <ConfirmDialog
+        isOpen={confirmDeleteOpen}
+        title="Delete Meeting Entry"
+        description="Delete this meeting entry and its linked action items permanently? This action cannot be undone."
+        confirmLabel="Delete Entry"
+        onConfirm={() => {
+          setConfirmDeleteOpen(false);
+          onDeleteMeeting(meetingToEdit.id);
+          onClose();
+        }}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
+    )}
+    </>
   );
 }

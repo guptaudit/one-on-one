@@ -15,8 +15,11 @@ import {
   TaskPriority,
 } from './types';
 import {
-  getInitialState,
+  loadDatabase,
   saveState,
+  saveStateImmediate,
+  saveTheme,
+  flushPendingSave,
   clearState,
   exportBackup,
   importBackupFile,
@@ -148,24 +151,39 @@ export default function App() {
 
   // Toast notifications
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [isLoaded, setIsLoaded] = useState(false);
 
-  // Bootstrapping State
+  // Bootstrapping State from database file
   useEffect(() => {
-    const initialState = getInitialState();
-    setDb(initialState);
+    let active = true;
+    loadDatabase().then(({ state: initialState, theme }) => {
+      if (!active) return;
+      setDb(initialState);
+      setCurrentTheme(theme);
+      document.documentElement.setAttribute('data-theme', theme);
 
-    // Set initial active profile
-    const activePeople = initialState.people.filter((p) => !p.archived);
-    if (activePeople.length > 0) {
-      // Prefer manager first, otherwise first direct report
-      const mgr = activePeople.find((p) => p.relationship === 'manager');
-      setSelectedPersonId(mgr ? mgr.id : activePeople[0].id);
-    }
+      const activePeople = initialState.people.filter((p) => !p.archived);
+      if (activePeople.length > 0) {
+        const mgr = activePeople.find((p) => p.relationship === 'manager');
+        setSelectedPersonId(mgr ? mgr.id : activePeople[0].id);
+      }
+      setIsLoaded(true);
+    });
 
-    // Load theme
-    const savedTheme = (localStorage.getItem('one_on_one_ledger_theme') as ThemeName) || 'neutral-violet';
-    setCurrentTheme(savedTheme);
-    document.documentElement.setAttribute('data-theme', savedTheme);
+    const handleBeforeUnload = () => flushPendingSave();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSave();
+      }
+    };
+    window.addEventListener('pagehide', handleBeforeUnload);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      active = false;
+      window.removeEventListener('pagehide', handleBeforeUnload);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, []);
 
   const triggerToast = (text: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -174,8 +192,8 @@ export default function App() {
 
   const handleSelectTheme = (theme: ThemeName) => {
     setCurrentTheme(theme);
-    localStorage.setItem('one_on_one_ledger_theme', theme);
     document.documentElement.setAttribute('data-theme', theme);
+    saveTheme(theme, db);
     triggerToast(`Theme set to ${theme.split('-').join(' ')}`, 'info');
   };
 
@@ -185,6 +203,14 @@ export default function App() {
   const activeMeetings = selectedPerson
     ? db.meetings.filter((m) => m.personId === selectedPerson.id)
     : [];
+
+  const sortedActiveMeetings = useMemo(
+    () =>
+      [...activeMeetings].sort(
+        (a, b) => b.meetingDate.localeCompare(a.meetingDate) || b.createdAt.localeCompare(a.createdAt)
+      ),
+    [activeMeetings]
+  );
 
   const activeActionItems = selectedPerson
     ? db.actionItems.filter((item) => item.personId === selectedPerson.id)
@@ -408,7 +434,7 @@ export default function App() {
 
   // CRUD: Toggle Action Item status inline
   const handleToggleActionItemStatus = (itemId: string, currentStatus: ActionItemStatus) => {
-    const nextStatus = currentStatus === 'open' ? 'done' : 'open';
+    const nextStatus: ActionItemStatus = currentStatus === 'open' ? 'done' : 'open';
     setDb((prev) => {
       const updatedActions = prev.actionItems.map((item) =>
         item.id === itemId
@@ -498,6 +524,7 @@ export default function App() {
     try {
       const restoredState = await importBackupFile(file);
       setDb(restoredState);
+      await saveStateImmediate(restoredState, currentTheme);
       
       // Reset selected view safely
       const activePeople = restoredState.people.filter((p) => !p.archived);
@@ -516,6 +543,14 @@ export default function App() {
     setSelectedPersonId(null);
     triggerToast('Database reset successfully', 'info');
   };
+
+  if (!isLoaded) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-paper text-ink">
+        <div className="text-sm font-medium text-ink-soft">Loading ledger...</div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-paper text-ink">
@@ -756,7 +791,7 @@ export default function App() {
           isOpen={emailDraftOpen}
           onClose={() => setEmailDraftOpen(false)}
           person={selectedPerson}
-          latestMeeting={activeMeetings[0] || null}
+          meetings={sortedActiveMeetings}
           actionItems={activeActionItems}
           onShowToast={triggerToast}
         />

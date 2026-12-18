@@ -2,6 +2,7 @@ import { useState, useEffect, FormEvent } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, UserPlus, UserCheck, Trash2 } from 'lucide-react';
 import { Person, RelationshipType } from '../types';
+import ConfirmDialog from './ConfirmDialog';
 
 interface PersonModalProps {
   isOpen: boolean;
@@ -23,8 +24,10 @@ export default function PersonModal({
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
   const [relationship, setRelationship] = useState<RelationshipType>('reportee');
+  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
 
   useEffect(() => {
+    setConfirmArchiveOpen(false);
     if (personToEdit) {
       setName(personToEdit.name);
       setRole(personToEdit.role);
@@ -52,6 +55,7 @@ export default function PersonModal({
   };
 
   return (
+    <>
     <AnimatePresence>
       <div className="fixed inset-0 z-40 flex items-center justify-center p-4">
         {/* Backdrop */}
@@ -151,12 +155,7 @@ export default function PersonModal({
               {personToEdit && onRemove ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm(`Archive ${personToEdit.name}? This hides them from the active team list but keeps all logged meeting history.`)) {
-                      onRemove(personToEdit.id);
-                      onClose();
-                    }
-                  }}
+                  onClick={() => setConfirmArchiveOpen(true)}
                   className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -187,5 +186,21 @@ export default function PersonModal({
         </motion.div>
       </div>
     </AnimatePresence>
+
+    {personToEdit && onRemove && (
+      <ConfirmDialog
+        isOpen={confirmArchiveOpen}
+        title={`Archive ${personToEdit.name}?`}
+        description="This hides them from the active team list while keeping all logged 1:1 meeting history intact."
+        confirmLabel="Archive Profile"
+        onConfirm={() => {
+          setConfirmArchiveOpen(false);
+          onRemove(personToEdit.id);
+          onClose();
+        }}
+        onCancel={() => setConfirmArchiveOpen(false)}
+      />
+    )}
+    </>
   );
 }
