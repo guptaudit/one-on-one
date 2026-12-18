@@ -187,7 +187,7 @@ export default function Sidebar({
             className="w-8 h-8 object-contain shrink-0"
           />
           <h1 className="font-serif text-xl font-bold tracking-tight text-white">
-            {activeTab === 'ledger' ? '1:1 Ledger' : 'Personal To-Do'}
+            {activeTab === 'ledger' ? '1:1 Ledger' : 'To-Do'}
           </h1>
         </div>
         <div className="flex items-center gap-1.5 text-slate-500 text-xs">
