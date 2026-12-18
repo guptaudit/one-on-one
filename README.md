@@ -1,4 +1,4 @@
-![Project Logo](1on1.png)
+![Project Logo](assets/1on1.png)
 
 # 1:1 Ledger
 
