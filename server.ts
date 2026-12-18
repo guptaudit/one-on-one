@@ -1,11 +1,23 @@
 import express from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import type { Request, Response } from 'express';
 
-const PORT = 3000;
-const HOST = '0.0.0.0';
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+interface EmbeddedAsset {
+  mime: string;
+  data: string;
+}
+
+const embeddedAssets = (
+  globalThis as { __EMBEDDED_DIST__?: Record<string, EmbeddedAsset> }
+).__EMBEDDED_DIST__;
+
+const isStandaloneExe = Boolean(embeddedAssets);
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = isStandaloneExe ? '127.0.0.1' : '0.0.0.0';
+const BASE_DIR = isStandaloneExe ? path.dirname(process.execPath) : process.cwd();
+const DATA_DIR = path.resolve(BASE_DIR, 'data');
 const DB_FILE_PATH = path.resolve(DATA_DIR, 'ledger-db.json');
 const TMP_FILE_PATH = path.resolve(DATA_DIR, 'ledger-db.json.tmp');
 
@@ -97,6 +109,20 @@ function writeDatabaseFile(payload: DatabasePayload): Promise<void> {
   return writeQueue;
 }
 
+function openBrowserOnce(url: string): void {
+  try {
+    if (process.platform === 'win32') {
+      spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+    } else if (process.platform === 'darwin') {
+      spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+    }
+  } catch {
+    // Browser auto-open is best-effort
+  }
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '10mb' }));
@@ -144,7 +170,26 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (embeddedAssets) {
+    app.use((req: Request, res: Response, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      const requested = req.path === '/' ? '/index.html' : req.path;
+      const asset = Object.prototype.hasOwnProperty.call(embeddedAssets, requested)
+        ? embeddedAssets[requested]
+        : embeddedAssets['/index.html'];
+
+      if (!asset) {
+        res.status(404).send('Not found');
+        return;
+      }
+
+      res.setHeader('Content-Type', asset.mime);
+      res.send(Buffer.from(asset.data, 'base64'));
+    });
+  } else if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -158,13 +203,19 @@ async function startServer() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
+    app.use((_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
   app.listen(PORT, HOST, () => {
-    console.log(`1:1 Ledger server running on http://${HOST}:${PORT}`);
+    const localUrl = `http://localhost:${PORT}`;
+    console.log(`1:1 Ledger running at ${localUrl}`);
+    console.log(`Database file: ${DB_FILE_PATH}`);
+    if (isStandaloneExe) {
+      console.log('Press Ctrl+C or close this window to stop.');
+      openBrowserOnce(localUrl);
+    }
   });
 }
 

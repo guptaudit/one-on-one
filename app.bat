@@ -1,125 +1,89 @@
 @echo off
 rem =====================================================================
-rem  1:1 Ledger Offline Application Runner for Windows
+rem  1:1 Ledger Application Runner & Executable Builder for Windows
 rem =====================================================================
-title 1:1 Ledger Offline Runner
+title 1:1 Ledger Runner
 cls
 
-:: Check for Node.js
 where node >nul 2>&1
 if %errorlevel% neq 0 (
     echo =====================================================================
-    echo  [!] Warning: Node.js was not detected in your system PATH.
-    echo      You will need Node.js to install dependencies and compile the app.
+    echo  [!] Error: Node.js 22+ was not detected in your system PATH.
     echo      Get it here: https://nodejs.org/
     echo =====================================================================
-    echo.
-)
-
-:: Check for Python
-where python >nul 2>&1
-if %errorlevel% neq 0 (
-    where py >nul 2>&1
-    if %errorlevel% neq 0 (
-        echo =====================================================================
-        echo  [!] Error: Python was not detected in your system PATH.
-        echo      You need Python to run the offline simple server.
-        echo      Get it here: https://www.python.org/
-        echo =====================================================================
-        pause
-        exit /b
-    )
+    pause
+    exit /b 1
 )
 
 :menu
 cls
 echo =====================================================================
-echo                 1:1 LEDGER OFFLINE MANAGER (WINDOWS)
+echo                 1:1 LEDGER MANAGER (WINDOWS)
 echo =====================================================================
 echo.
-echo   [1] Full Setup and Run (Installs dependencies, builds, and starts server)
-echo   [2] Quick Start (Skip build, start local Python server immediately)
-echo   [3] Rebuild App (Re-compile React production frontend)
-echo   [4] Install Dependencies (npm install)
-echo   [5] Exit
+echo   [1] Build Standalone Executable (release\1on1-ledger.exe)
+echo   [2] Start App Now (Node.js server + data\ledger-db.json)
+echo   [3] Install Dependencies (npm install)
+echo   [4] Exit
 echo.
 echo =====================================================================
-set /p choice="Please select an option (1-5): "
+set /p choice="Please select an option (1-4): "
 
-if "%choice%"=="1" goto full_setup
-if "%choice%"=="2" goto quick_start
-if "%choice%"=="3" goto rebuild
-if "%choice%"=="4" goto install_deps
-if "%choice%"=="5" goto exit_app
+if "%choice%"=="1" goto build_exe
+if "%choice%"=="2" goto start_app
+if "%choice%"=="3" goto install_deps
+if "%choice%"=="4" goto exit_app
 goto menu
 
-:full_setup
+:build_exe
 cls
 echo =====================================================================
-echo  [Step 1 of 3] Installing dependencies...
+echo  [Step 1 of 2] Installing dependencies...
 echo =====================================================================
 call npm install
 if %errorlevel% neq 0 (
     echo.
-    echo  [!] npm install failed. Please verify Node.js is installed correctly.
+    echo  [!] npm install failed.
     pause
     goto menu
 )
-
-:rebuild
-cls
+echo.
 echo =====================================================================
-echo  [Step 2 of 3] Building the production assets...
+echo  [Step 2 of 2] Building standalone executable...
 echo =====================================================================
-call npm run build
+call npm run build:exe
 if %errorlevel% neq 0 (
     echo.
-    echo  [!] Build failed. Please verify your React TypeScript code builds successfully.
+    echo  [!] Executable build failed.
     pause
     goto menu
 )
-if "%choice%"=="3" (
-    echo.
-    echo  [+] Build completed successfully!
-    pause
-    goto menu
-)
-
-:quick_start
-cls
-if not exist "dist" (
-    echo =====================================================================
-    echo  [!] Error: "dist" folder not found!
-    echo      We need to build the React application first.
-    echo =====================================================================
-    echo.
-    echo  [1] Build now
-    echo  [2] Back to menu
-    echo.
-    set /p build_choice="Select an option (1-2): "
-    if "%build_choice%"=="1" goto rebuild
-    goto menu
-)
-
-echo =====================================================================
-echo  [Step 3 of 3] Launching Python Server...
-echo =====================================================================
 echo.
-:: Try standard "python" first, fallback to "py" if needed
-where python >nul 2>&1
-if %errorlevel% equ 0 (
-    python server.py
-) else (
-    py server.py
+echo  [+] Created: release\1on1-ledger.exe
+echo      You can copy or double-click 1on1-ledger.exe anywhere!
+echo.
+pause
+goto menu
+
+:start_app
+cls
+if not exist "node_modules" (
+    call npm install
 )
+if not exist "dist" (
+    call npm run build
+)
+echo =====================================================================
+echo  Starting 1:1 Ledger on http://localhost:3000
+echo  Database file: data\ledger-db.json
+echo =====================================================================
+set NODE_ENV=production
+node server.ts
 pause
 goto menu
 
 :install_deps
 cls
-echo =====================================================================
-echo  Installing NPM packages...
-echo =====================================================================
 call npm install
 echo.
 echo  [+] Installation complete!
@@ -127,7 +91,4 @@ pause
 goto menu
 
 :exit_app
-echo.
-echo  Goodbye!
-timeout /t 2 >nul
 exit /b
