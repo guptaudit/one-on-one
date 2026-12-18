@@ -180,12 +180,14 @@ export default function Sidebar({
     <aside className="w-72 bg-slate-900 border-r border-slate-800 text-slate-100 flex flex-col h-full shrink-0 select-none">
       {/* Sidebar Header Brand */}
       <div className="px-6 py-5 border-b border-slate-800 shrink-0 flex items-center justify-between">
-        <div className="flex items-baseline gap-2">
-          <span className="bg-slate-800 border border-slate-700 text-primary text-[10px] font-bold font-mono tracking-wider uppercase px-2 py-0.5 rounded">
-            {activeTab === 'ledger' ? '1:1' : 'Personal'}
-          </span>
+        <div className="flex items-center gap-3">
+          <img
+            src="/assets/aistudio/1on1_635051e5.png"
+            alt="1:1 Ledger logo"
+            className="w-8 h-8 object-contain shrink-0"
+          />
           <h1 className="font-serif text-xl font-bold tracking-tight text-white">
-            {activeTab === 'ledger' ? 'Ledger' : 'To-Do'}
+            {activeTab === 'ledger' ? '1:1 Ledger' : 'Personal To-Do'}
           </h1>
         </div>
         <div className="flex items-center gap-1.5 text-slate-500 text-xs">
